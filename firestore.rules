@@ -1,0 +1,107 @@
+// Firestore Security Rules for Tasel Delivery
+// Deploy using: firebase deploy --only firestore:rules
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    function getUserType(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data.user_type;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      // Read: own profile or public data
+      allow read: if isAuthenticated() && (isOwner(userId) || request.resource.data.user_type != null);
+
+      // Create: during registration
+      allow create: if isAuthenticated() && isOwner(userId);
+
+      // Update: own profile
+      allow update: if isAuthenticated() && isOwner(userId);
+
+      // Delete: never
+      allow delete: if false;
+
+      // Addresses subcollection
+      match /addresses/{addressId} {
+        allow read, create, update, delete: if isAuthenticated() && isOwner(userId);
+      }
+    }
+
+    // Orders collection
+    match /orders/{orderId} {
+      // Customer can read own orders
+      allow read: if isAuthenticated() &&
+                  (resource.data.customer_id == request.auth.uid ||
+                   resource.data.driver_id == request.auth.uid);
+
+      // Create order: customers only
+      allow create: if isAuthenticated() &&
+                    request.resource.data.customer_id == request.auth.uid;
+
+      // Update order: customer or assigned driver
+      allow update: if isAuthenticated() &&
+                    (resource.data.customer_id == request.auth.uid ||
+                     resource.data.driver_id == request.auth.uid);
+
+      // Delete: never
+      allow delete: if false;
+
+      // Ratings subcollection
+      match /ratings/{ratingId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated();
+      }
+    }
+
+    // Ratings collection
+    match /ratings/{ratingId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.rating_user_id == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.rating_user_id == request.auth.uid;
+    }
+
+    // Chat rooms collection
+    match /chat_rooms/{chatRoomId} {
+      allow read: if isAuthenticated() &&
+                  (resource.data.user1_id == request.auth.uid ||
+                   resource.data.user2_id == request.auth.uid);
+
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if false;
+    }
+
+    // Notifications collection
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.user_id == request.auth.uid;
+    }
+
+    // Drivers collection
+    match /drivers/{driverId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(driverId);
+      allow update: if isAuthenticated() && isOwner(driverId);
+      allow delete: if false;
+    }
+
+    // Deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
